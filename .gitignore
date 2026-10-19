@@ -190,3 +190,6 @@ dist*/
 build*/
 *.spec
 
+# build*/ 会连源码目录 build_tools/ 一起忽略, 这里放行
+!build_tools/
+
