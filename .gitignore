@@ -179,3 +179,14 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# ==== CampusNet 项目 ====
+config.ini            # 含 DPAPI 加密的账号密码, 绝不入库
+*.log
+*.pid
+release/
+nsis-tool/
+dist*/
+build*/
+*.spec
+
