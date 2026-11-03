@@ -48,6 +48,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -66,7 +67,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 APP_NAME = "CampusNet"
 APP_TITLE = "校园网自动连接助手"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 TASK_NAME = "CampusNetAutoLogin"
 # 安装包(NSIS)写入的"应用和功能"卸载项, 用于判断本程序是否已被正式安装
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CampusNet"
@@ -102,6 +103,119 @@ DRCOM_RET_TEXT = {
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 DETACHED_PROCESS = getattr(subprocess, "DETACHED_PROCESS", 0)
+
+
+# ---------------------------------------------------------------------------
+# 子进程环境隔离 (单文件打包的关键修复)
+#
+# PyInstaller 单文件模式启动后, 会把自己的解压目录通过环境变量
+# (_PYI_APPLICATION_HOME_DIR / _PYI_ARCHIVE_FILE / _PYI_PARENT_PROCESS_LEVEL)
+# 传给子进程, 子进程于是"借用"父进程的 _MEIxxxxx 临时目录, 不再自己解压。
+#
+# 本程序的两条链路都会踩到这个坑:
+#   [后台运行] 配置界面 --> 托盘守护 (界面随即退出, 守护仍在跑)
+#   托盘双击   托盘守护 --> 配置界面
+# 父进程退出时 bootloader 会删除那个解压目录, 而借用的子进程还在用里面的
+# python312.dll 等文件 -> 删不掉 -> 弹出
+#   "Failed to remove temporary directory: ...\Temp\_MEIxxxxx"
+# 并且留下半删状态的 _MEI 残骸(被占用的文件留下, 其余已被删), 子进程后续
+# 一旦需要加载别的模块就会出错。
+#
+# 处理办法: 拉起子进程时清掉这些变量, 让子进程自己解压到独立的目录,
+# 各用各的, 谁退出谁清理自己的。
+# ---------------------------------------------------------------------------
+
+_PYI_ENV_PREFIXES = ("_PYI_", "_MEIPASS", "_MEI")
+
+
+def child_env(base=None) -> dict:
+    """返回一份去掉了 PyInstaller 嵌套运行标记的环境变量副本"""
+    env = dict(os.environ if base is None else base)
+    for key in list(env):
+        upper = key.upper()
+        if any(upper.startswith(p) for p in _PYI_ENV_PREFIXES):
+            env.pop(key, None)
+    return env
+
+
+def _mei_dirs_in_use() -> set:
+    """枚举其它进程正在使用的 _MEIxxxxx 解压目录(只读查询; 查不到的一律当作占用)"""
+    used = set()
+    try:
+        k = ctypes.windll.kernel32
+        ps = ctypes.WinDLL("psapi")
+        ps.EnumProcesses.argtypes = [ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong,
+                                     ctypes.POINTER(ctypes.c_ulong)]
+        ps.EnumProcessModules.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+                                          ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+        ps.GetModuleFileNameExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                            ctypes.c_wchar_p, ctypes.c_ulong]
+        k.OpenProcess.restype = ctypes.c_void_p
+        k.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        k.CloseHandle.argtypes = [ctypes.c_void_p]
+        arr = (ctypes.c_ulong * 4096)()
+        need = ctypes.c_ulong()
+        if not ps.EnumProcesses(arr, ctypes.sizeof(arr), ctypes.byref(need)):
+            return used
+        for i in range(need.value // ctypes.sizeof(ctypes.c_ulong)):
+            pid = arr[i]
+            if not pid:
+                continue
+            h = k.OpenProcess(0x0410, False, pid)   # QUERY_INFORMATION | VM_READ
+            if not h:
+                continue
+            try:
+                mods = (ctypes.c_void_p * 1024)()
+                cb = ctypes.c_ulong()
+                if not ps.EnumProcessModules(h, mods, ctypes.sizeof(mods), ctypes.byref(cb)):
+                    continue
+                count = min(cb.value // ctypes.sizeof(ctypes.c_void_p), 1024)
+                for j in range(count):
+                    buf = ctypes.create_unicode_buffer(600)
+                    if not ps.GetModuleFileNameExW(h, mods[j], buf, 600):
+                        continue
+                    parts = buf.value.split("\\")
+                    for idx, part in enumerate(parts):
+                        if part.upper().startswith("_MEI"):
+                            used.add(os.path.normcase("\\".join(parts[:idx + 1])))
+                            break
+            finally:
+                k.CloseHandle(h)
+    except Exception:
+        pass
+    return used
+
+
+def sweep_stale_temp_dirs(max_age_hours: int = 24) -> int:
+    """清理历史遗留的 _MEIxxxxx 解压目录(只清 24 小时前、且确认没人占用的)"""
+    if not getattr(sys, "frozen", False):
+        return 0
+    removed = 0
+    try:
+        base = tempfile.gettempdir()
+        own = os.path.normcase(os.path.abspath(getattr(sys, "_MEIPASS", "") or ""))
+        in_use = _mei_dirs_in_use()
+        deadline = time.time() - max_age_hours * 3600
+        for name in os.listdir(base):
+            if not name.upper().startswith("_MEI"):
+                continue
+            path = os.path.join(base, name)
+            try:
+                key = os.path.normcase(os.path.abspath(path))
+                if not os.path.isdir(path) or key == own or key in in_use:
+                    continue
+                if os.path.getmtime(path) > deadline:
+                    continue
+                shutil.rmtree(path, ignore_errors=True)
+                if not os.path.isdir(path):
+                    removed += 1
+            except Exception:
+                continue
+    except Exception:
+        pass
+    if removed:
+        log("已清理 %d 个历史临时解压目录" % removed)
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -1944,6 +2058,7 @@ def _open_gui_process():
         cmd = [pyw if os.path.exists(pyw) else sys.executable, os.path.abspath(__file__)]
     try:
         subprocess.Popen(cmd, cwd=app_dir(), close_fds=True,
+                         env=child_env(),
                          creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW)
     except Exception as e:
         log("打开主界面失败: %s" % e, "ERROR")
@@ -2247,6 +2362,7 @@ def start_daemon_process() -> bool:
     try:
         DETACHED_PROCESS = 0x00000008
         subprocess.Popen(cmd, cwd=app_dir(), close_fds=True,
+                         env=child_env(),
                          creationflags=DETACHED_PROCESS | CREATE_NO_WINDOW)
         return True
     except Exception as e:
@@ -2924,6 +3040,10 @@ def main(argv=None):
     cfg = Config.load(cfg_path) if os.path.exists(cfg_path) else Config()
     init_logging(get_log_path(), args.verbose)
     log("=== %s v%s 启动 (%s) ===" % (APP_TITLE, VERSION, "exe" if getattr(sys, "frozen", False) else "python"))
+    try:
+        sweep_stale_temp_dirs()
+    except Exception:
+        pass
 
     if args.install:
         return 0 if install_autostart() else 1

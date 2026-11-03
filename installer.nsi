@@ -15,13 +15,14 @@ Unicode true
 
 !define APP_NAME      "校园网自动连接助手"
 !define APP_ID        "CampusNet"
-!define APP_VERSION   "1.2.2"
+!define APP_VERSION   "1.2.3"
 !define APP_PUBLISHER "CampusNet"
 !define APP_EXE       "CampusNet.exe"
 !define APP_URL       ""
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\CampusNet"
 
-!define SRC_EXE       "dist\CampusNet.exe"
+!define SRC_EXE       "dist_onedir\CampusNet\CampusNet.exe"
+!define SRC_INTERNAL  "dist_onedir\CampusNet\_internal"
 !define SRC_README    "README.md"
 !define SRC_ICON      "app_icon.ico"
 !define SRC_LICENSE   "LICENSE.txt"
@@ -41,7 +42,7 @@ SetCompressorDictSize 32
 ShowInstDetails show
 ShowUnInstDetails show
 
-VIProductVersion "1.2.2.0"
+VIProductVersion "1.2.3.0"
 VIAddVersionKey /LANG=2052 "ProductName"     "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion"     "${APP_VERSION}"
@@ -147,6 +148,7 @@ Section "主程序 (必需)" SEC_MAIN
 
     ; 已有的 config.ini 不覆盖(升级保留账号密码)
     File "${SRC_EXE}"
+    File /r "${SRC_INTERNAL}"
     File "${SRC_ICON}"
     File "${SRC_README}"
 
@@ -259,6 +261,7 @@ Section "Uninstall"
     DeleteRegKey HKCU "${UNINST_KEY}"
 
     ; 4) 程序文件
+    RMDir /r "$INSTDIR\_internal"
     Delete "$INSTDIR\${APP_EXE}"
     Delete "$INSTDIR\${SRC_ICON}"
     Delete "$INSTDIR\README.md"

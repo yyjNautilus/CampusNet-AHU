@@ -1,5 +1,3 @@
-> Specially designed for AHU students, so they can get online without typing the portal password every time.
-
 # 校园网自动连接助手 (CampusNet Auto-Login)
 
 一个专为「每次开机/回宿舍都要重输校园网密码」设计的 Windows 小工具。当前版本 **v1.2.2**。
@@ -241,3 +239,16 @@ campus-net-auto-login/
 ├── README.md              # 本说明
 └── tests/                 # 自动化测试(模拟门户 27 项 + GUI 8 项, 可选)
 ```
+
+## 更新记录
+
+### v1.2.3
+
+- **修复"退出时弹 `Failed to remove temporary directory` 警告"**（打包方式相关）
+  1. 拉起子进程（配置界面 ↔ 托盘守护）时不再继承 PyInstaller 的解压目录标记，
+     两个进程各自解压、各自清理，父进程退出时不会因为子进程还在用 `python312.dll`
+     而删不掉目录。
+  2. 打包方式由 `--onefile` 改为 `--onedir`：程序不再往 `%TEMP%` 解压，
+     启动更快，也不会再产生 `_MEIxxxxx` 残留目录和该类警告框。
+     部署形态变为 `CampusNet.exe` + `_internal\` 目录（快捷方式路径不变）。
+  3. 启动时顺手清理 24 小时前的历史 `_MEI` 残留目录（确认没进程占用才删）。

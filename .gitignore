@@ -193,3 +193,13 @@ build*/
 # build*/ 会连源码目录 build_tools/ 一起忽略, 这里放行
 !build_tools/
 
+
+# ---- CampusNet 项目专用 ----
+dist*/
+build*/
+release/
+_internal/
+*.bak
+*.log
+*.pid
+config.ini
