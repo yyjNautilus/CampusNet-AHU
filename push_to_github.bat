@@ -1,15 +1,12 @@
 @echo off
 REM ============================================================
-REM  Sync CampusNet-AHU to GitHub (force push).
-REM  Why force: remote still has old commit e319c25 that uploaded
-REM  campus_net.log / config.ini / CampusNet.exe. Local history is
-REM  clean and authoritative; force push drops that commit.
-REM
-REM  GitHub sign-in window may pop up (Git Credential Manager).
-REM  If the network fails, turn on your VPN/proxy and run again.
+REM  Sync CampusNet-AHU to GitHub.
+REM  登录凭据已写入 Windows 凭据管理器(git:https://github.com),
+REM  正常情况下不会再弹登录窗口; 若提示认证失败, 执行:
+REM    git-credential-manager github login --device
 REM ============================================================
 cd /d "%~dp0"
-git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=0 -c http.lowSpeedTime=999 push --force origin main
+git push origin main
 echo.
 if errorlevel 1 (
   echo Push FAILED. Check network / sign-in, then run this again.
