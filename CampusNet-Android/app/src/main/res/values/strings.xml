@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">校园网自动登录</string>
+    <string name="channel_name">校园网守护服务</string>
+    <string name="channel_desc">保持校园网门户在线, 掉线后自动重新登录</string>
+</resources>

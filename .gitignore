@@ -203,3 +203,12 @@ _internal/
 *.log
 *.pid
 config.ini
+
+# ---- Android 工程 ----
+.gradle/
+local.properties
+*.apk
+*.iml
+.idea/
+app/release/
+

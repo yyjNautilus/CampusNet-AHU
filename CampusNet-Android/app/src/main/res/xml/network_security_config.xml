@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 校园网门户为内网 http 地址(如 http://172.16.253.3), 允许明文流量 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
