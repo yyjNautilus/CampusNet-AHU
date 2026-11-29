@@ -2,7 +2,9 @@
 
 由 Windows 版 CampusNet 移植的安卓守护应用，解决手机在校园网内**换楼漫游后门户掉线、需要重新输入学号密码**的问题。
 
-- 版本：v1.0.0（debug 签名包）
+- 版本：v1.0.0（release 签名包）
+- 发布页：https://github.com/yyjNautilus/CampusNet-AHU/releases/tag/android-v1.0.0
+- 安装包：`CampusNet-Android_v1.0.0.apk`（Android 7.1 / API 24 及以上）
 - 构建日期：2026-11-29
 - 目标平台：Android 7.1（API 24）及以上，targetSdk 33
 - 依赖：无第三方库，仅用安卓框架 API
@@ -23,7 +25,7 @@
 
 ## 二、安装与首次使用
 
-1. 把 APK 传到手机，点开安装；若系统提示“未知来源”，按提示允许本次安装。
+1. 从[发布页](https://github.com/yyjNautilus/CampusNet-AHU/releases/tag/android-v1.0.0)下载 APK（或把已有 APK 传到手机），点开安装；若系统提示“未知来源”，按提示允许本次安装。
 2. 打开应用，填写：
    - **校园网账号**：学号（如 `E12345678`）；
    - **门户密码**：校园网门户密码；
@@ -49,7 +51,7 @@
 1. **后台保活取决于手机 ROM**：小米 / OPPO / vivo / 华为等需要在系统设置里给本应用“允许自启、允许后台弹出界面、锁定后台、关闭省电限制”，否则息屏一段时间后可能被系统冻结，守护停止。
 2. **补登不是秒级**：掉线后最多一个轮询周期（默认 30 秒）内自动补上。
 3. **仅适用网页门户**：如果某个楼的网是 802.1X 弹窗输域账号密码，本应用无法代填。
-4. **debug 签名**：当前安装包为 debug 签名；以后若出 release 签名包，需先卸载旧版才能覆盖安装（签名不一致）。
+4. **签名**：本包为 release 签名（证书 DN：CN=CampusNet, O=yyjNautilus, OU=Android）；后续同证书出的新版本可直接覆盖安装。早期 debug 签名包与本包签名不一致，需先卸载再装。
 5. **真机未实测**：协议解析逻辑已在 JVM 用样例门户页面自测通过（14 项断言），但尚未在真机走完一轮漫游验收；首次使用请先点“测试登录”确认。
 
 ## 五、验收自测步骤
@@ -67,8 +69,18 @@
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export ANDROID_HOME=$HOME/android-sdk
-gradle :app:assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk
+gradle :app:assembleDebug    # debug 包
+gradle :app:assembleRelease  # release 包
+# 产物：app/build/outputs/apk/<debug|release>/
+```
+
+出 release 包前，在工程根目录放 `keystore.properties`（已在 `.gitignore` 中排除，绝不入库）：
+
+```properties
+storeFile=/绝对路径/campusnet.keystore
+storePassword=密钥库口令
+keyAlias=campusnet
+keyPassword=密钥口令
 ```
 
 工程无第三方依赖；`local.properties` 里的 `sdk.dir` 按本机 SDK 位置填写。
