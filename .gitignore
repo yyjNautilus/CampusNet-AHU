@@ -203,3 +203,4 @@ _internal/
 *.log
 *.pid
 config.ini
+backup/

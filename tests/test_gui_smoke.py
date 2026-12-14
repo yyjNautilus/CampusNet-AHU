@@ -140,7 +140,7 @@ def main():
     # ---------- 3. 高级设置折叠: 默认隐藏, 展开后功能齐全 ----------
     # 注意: 根窗口被 withdraw, ismapped 全为 0; 用容器 frame 的 grid manager 判断
     adv_btn = [b for b in buttons if b.cget("text").startswith("更多设置")][0]
-    check("高级输入框共 12 个", len(adv_entries) == 12, str(len(adv_entries)))
+    check("高级输入框共 15 个", len(adv_entries) == 15, str(len(adv_entries)))
     check("高级选项默认折叠", adv_frm.winfo_manager() == "", repr(adv_frm.winfo_manager()))
     adv_btn.invoke()
     time.sleep(0.3)

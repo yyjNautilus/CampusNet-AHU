@@ -67,7 +67,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 APP_NAME = "CampusNet"
 APP_TITLE = "校园网自动连接助手"
-VERSION = "1.2.3"
+VERSION = "1.3.0"
 TASK_NAME = "CampusNetAutoLogin"
 # 安装包(NSIS)写入的"应用和功能"卸载项, 用于判断本程序是否已被正式安装
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CampusNet"
@@ -457,6 +457,15 @@ class Config:
         # off-campus
         self.offcampus_strategy = "ignore"  # ignore | connect
         self.fallback_ssid = ""
+        # personal hotspot (手机热点优先)
+        self.hotspot_enabled = False
+        self.hotspot_ssid = ""
+        self.hotspot_bssid = ""          # 可选: 绑定热点 MAC, 防止连到同名别人热点
+        self.hotspot_security = "wpa2psk"  # open | wpa2psk | wpa3psk | wpapsk
+        self.hotspot_key = ""
+        # update check (定期检查 GitHub Release 更新)
+        self.update_enabled = True
+        self.update_interval_days = 2     # 0=关闭; 常用 2 / 7
 
     # ---- 读写 ----
     @classmethod
@@ -506,6 +515,16 @@ class Config:
         c.pppoe_username = g("pppoe", "username", c.pppoe_username)
         c.offcampus_strategy = g("offcampus", "strategy", c.offcampus_strategy)
         c.fallback_ssid = g("offcampus", "fallback_ssid", c.fallback_ssid).strip()
+        c.hotspot_enabled = g("hotspot", "enabled", "false").lower() in ("1", "true", "yes", "on")
+        c.hotspot_ssid = g("hotspot", "ssid", c.hotspot_ssid).strip()
+        c.hotspot_bssid = g("hotspot", "bssid", c.hotspot_bssid).strip()
+        c.hotspot_security = g("hotspot", "security", c.hotspot_security)
+        c.hotspot_key = g("hotspot", "key", c.hotspot_key)
+        c.update_enabled = g("update", "enabled", "true").lower() in ("1", "true", "yes", "on")
+        try:
+            c.update_interval_days = max(0, int(g("update", "interval_days", "2")))
+        except Exception:
+            c.update_interval_days = 2
 
         # 密码(兼容 dpapi: 前缀 / raw: 前缀 / 明文)
         pw_raw = g("auth", "password", "")
@@ -555,6 +574,17 @@ class Config:
             "strategy": self.offcampus_strategy,
             "fallback_ssid": self.fallback_ssid,
         }
+        cp["hotspot"] = {
+            "enabled": "true" if self.hotspot_enabled else "false",
+            "ssid": self.hotspot_ssid,
+            "bssid": self.hotspot_bssid,
+            "security": self.hotspot_security,
+            "key": self.hotspot_key,
+        }
+        cp["update"] = {
+            "enabled": "true" if self.update_enabled else "false",
+            "interval_days": str(self.update_interval_days),
+        }
         try:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         except Exception:
@@ -588,6 +618,8 @@ class Config:
             "账号=%s" % (self.username or "未配置"),
             "校外策略=%s" % self.offcampus_strategy,
         ]
+        if self.hotspot_enabled and self.hotspot_ssid:
+            parts.append("热点优先=%s" % self.hotspot_ssid)
         return ", ".join(parts)
 
 
@@ -745,6 +777,69 @@ def wifi_ensure_profile(cfg: Config) -> bool:
     return ok
 
 
+def normalize_mac(mac: str) -> str:
+    """MAC 归一化: 大写并去掉 : - 空格等分隔符, 得到 12 位 hex"""
+    if not mac:
+        return ""
+    return re.sub(r"[^0-9A-Fa-f]", "", mac).upper()
+
+
+def wifi_current_bssid():
+    """当前连接的 BSSID(热点/路由器 MAC), 未连接或取不到返回 None"""
+    out = _run(["netsh", "wlan", "show", "interfaces"])
+    m = re.search(r"BSSID\s*[:：]\s*([0-9A-Fa-f:-]{17})", out)
+    return normalize_mac(m.group(1)) if m else None
+
+
+def wifi_visible_bssids():
+    """{SSID: [BSSID(归一化), ...]} 可见网络及其所有接入点 MAC"""
+    out = _run(["netsh", "wlan", "show", "networks", "mode=bssid"])
+    result = {}
+    cur = None
+    for line in out.splitlines():
+        m = re.match(r"\s*SSID\s+\d+\s*[:：]\s*(\S.*?)\s*$", line)
+        if m:
+            cur = m.group(1)
+            result.setdefault(cur, [])
+            continue
+        m = re.match(r"\s*BSSID\s+\d+\s*[:：]\s*([0-9A-Fa-f:-]{17})", line)
+        if m and cur is not None:
+            result[cur].append(normalize_mac(m.group(1)))
+    return result
+
+
+def hotspot_ensure_profile(cfg: Config) -> bool:
+    """确保系统里存在个人热点的 WiFi 配置; 填了密码才自动写入"""
+    ssid = cfg.hotspot_ssid
+    if not ssid:
+        return False
+    if ssid in wifi_profiles():
+        return True
+    if not cfg.hotspot_key and cfg.hotspot_security != "open":
+        log("系统未保存热点[%s]配置。请先手动连一次并勾选[自动连接], "
+            "或在热点设置里填写密码让本工具自动写入。" % ssid, "WARN")
+        return False
+    xml = build_profile_xml(ssid, cfg.hotspot_security, cfg.hotspot_key)
+    tmp = os.path.join(tempfile.gettempdir(), "campusnet_hotspot_%d.xml" % abs(hash(ssid)))
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(xml)
+    except Exception as e:
+        log("写入热点临时配置失败: %s" % e, "ERROR")
+        return False
+    out = _run(["netsh", "wlan", "add", "profile", "filename=%s" % tmp], timeout=25)
+    ok = ("添加" in out) or ("added" in out.lower())
+    if ok:
+        log("已自动写入热点配置: %s (%s)" % (ssid, cfg.hotspot_security))
+    else:
+        log("写入热点配置失败: %s" % redact(out.strip()[:300], cfg.hotspot_key), "WARN")
+    try:
+        os.remove(tmp)
+    except Exception:
+        pass
+    return ok
+
+
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
@@ -871,6 +966,55 @@ def check_internet(client: NetClient, timeout: int = 6, probe_urls=None):
                 return False, r.url
             return True, None
     return False, None
+
+
+# ---------------------------------------------------------------------------
+# 更新检查 (GitHub Releases)
+# ---------------------------------------------------------------------------
+
+GITHUB_REPO = "yyjNautilus/CampusNet-AHU"
+
+
+def _version_tuple(tag: str):
+    """把 v1.3.0 / 1.3.0 解析成可比较的 (1, 3, 0)"""
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", tag or "")
+    return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+def _update_state_path() -> str:
+    d = os.path.join(os.environ.get("APPDATA", tempfile.gettempdir()), "CampusNet")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        pass
+    return os.path.join(d, "campus_net_update.json")
+
+
+def _load_update_state() -> dict:
+    try:
+        with open(_update_state_path(), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_update_state(state: dict):
+    try:
+        with open(_update_state_path(), "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def check_latest_release(timeout: int = 8):
+    """查 GitHub 最新 Release; 返回 (tag_name, html_url), 失败返回 None"""
+    req = urllib.request.Request(
+        "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO,
+        headers={"User-Agent": "CampusNet-AHU", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = json.loads(r.read().decode("utf-8", "replace"))
+    return data.get("tag_name", ""), data.get("html_url", "")
 
 
 def detect_portal(client: NetClient, probe_urls=None):
@@ -1422,12 +1566,92 @@ class Engine:
         self.last_offcampus_log = 0.0
         self.last_state_log = 0.0
         self.last_dial = 0.0
+        self.update_available = None     # (tag, url) 发现新版本时填充
 
     def _stopping(self):
         try:
             return bool(self.stop_check and self.stop_check())
         except Exception:
             return False
+
+    # ---- 个人热点优先 ----
+    def _is_my_hotspot(self, cur):
+        """当前连接是否就是我的热点: SSID 一致; 绑了 BSSID 还要 MAC 一致"""
+        cfg = self.cfg
+        if not cur or cur != cfg.hotspot_ssid:
+            return False
+        if cfg.hotspot_bssid:
+            return wifi_current_bssid() == normalize_mac(cfg.hotspot_bssid)
+        return True
+
+    def _hotspot_visible(self, visible):
+        """可见列表里是否有我的热点(绑了 BSSID 时还要 MAC 对上, 避免连到同名别人热点)"""
+        cfg = self.cfg
+        if cfg.hotspot_ssid not in visible:
+            return False
+        if not cfg.hotspot_bssid:
+            return True
+        target = normalize_mac(cfg.hotspot_bssid)
+        return target in wifi_visible_bssids().get(cfg.hotspot_ssid, [])
+
+    def _hotspot_tick(self, cur, visible, online):
+        """返回 True 表示本轮已由热点逻辑处理(保持/连接), 不再走校园网分支"""
+        cfg = self.cfg
+        if not cfg.hotspot_enabled or not cfg.hotspot_ssid:
+            return False
+        # 已经在我的热点上: 能上网就保持不动; 上不了网则放行给校园网逻辑
+        if self._is_my_hotspot(cur):
+            if online:
+                return True
+            log("个人热点[%s]已连接但无法上网, 放行尝试其他网络" % cfg.hotspot_ssid, "WARN")
+            return False
+        # 热点可见且确认是我的 -> 优先连接
+        if self._hotspot_visible(visible):
+            log("发现个人热点[%s], 优先连接" % cfg.hotspot_ssid)
+            hotspot_ensure_profile(cfg)
+            if wifi_connect(cfg.hotspot_ssid):
+                log("已连接个人热点[%s], 等待获取 IP..." % cfg.hotspot_ssid)
+                time.sleep(4)
+            else:
+                log("连接个人热点[%s]失败(系统未保存该热点且未填密码时会失败)"
+                    % cfg.hotspot_ssid, "WARN")
+            return True
+        return False
+
+    # ---- 更新检查 ----
+    @staticmethod
+    def _stored_update(state):
+        tag = state.get("latest") or ""
+        if tag and _version_tuple(tag) > _version_tuple(VERSION):
+            return tag, state.get("latest_url", "")
+        return None
+
+    def _update_check(self):
+        cfg = self.cfg
+        if not cfg.update_enabled or cfg.update_interval_days <= 0:
+            return
+        now = time.time()
+        state = _load_update_state()
+        last = float(state.get("last_check", 0) or 0)
+        self.update_available = self._stored_update(state)
+        if now - last < cfg.update_interval_days * 86400:
+            return
+        state["last_check"] = now
+        _save_update_state(state)
+        try:
+            tag, url = check_latest_release()
+        except Exception as e:
+            log("检查更新失败(忽略): %s" % e, "INFO")
+            return
+        if not tag:
+            return
+        state["latest"] = tag
+        state["latest_url"] = url
+        _save_update_state(state)
+        self.update_available = self._stored_update(state)
+        if self.update_available:
+            log("发现新版本 %s (当前 v%s), 下载地址: %s"
+                % (self.update_available[0], VERSION, self.update_available[1]), "WARN")
 
     # ---- 一次检测+动作 ----
     def tick(self):
@@ -1443,6 +1667,13 @@ class Engine:
         except Exception:
             online, redirect = False, None
         self._log_state(cur, visible, online, redirect)
+
+        # 定期检查 GitHub 更新(内部按间隔节流, 失败静默)
+        self._update_check()
+
+        # 个人热点优先: 热点开着就先连它, 不跟校园网抢
+        if self._hotspot_tick(cur, visible, online):
+            return
 
         campus = cfg.campus_ssid
         if not campus:
@@ -1687,6 +1918,10 @@ def cmd_status(cfg: Config, cfg_path: str):
             ("在范围内" if cfg.campus_ssid in visible else "不在范围")))
     else:
         print("校园网 SSID : 未配置")
+    if cfg.hotspot_enabled and cfg.hotspot_ssid:
+        hs_mark = "已连接" if cur == cfg.hotspot_ssid else (
+            "在范围内" if cfg.hotspot_ssid in visible else "未发现")
+        print("个人热点    : %s  (%s)" % (cfg.hotspot_ssid, hs_mark))
     if not online:
         info = detect_portal(client, cfg.probe_list)
         if info:
@@ -1699,6 +1934,8 @@ def cmd_status(cfg: Config, cfg_path: str):
     m = autostart_method()
     print("开机自启    : %s" % (("已安装(%s)" % m) if m else "未安装"))
     print("后台实例    : %s" % ("运行中" if daemon_running() else "未运行"))
+    upd = Engine._stored_update(_load_update_state())
+    print("更新检查    : %s" % ("新版本 %s -> %s" % upd if upd else "已是最新(或未到检查时间)"))
     print("配置文件    : %s" % cfg_path)
     print("配置概要    : %s" % cfg.summary())
     print("=" * 52)
@@ -2631,6 +2868,16 @@ def run_setup_gui(cfg: Config, cfg_path: str):
         c.pppoe_password = val("pppoe_password")
         c.offcampus_strategy = val("offcampus_strategy") or "ignore"
         c.fallback_ssid = val("fallback_ssid")
+        c.hotspot_enabled = val("hotspot_enabled")
+        c.hotspot_ssid = val("hotspot_ssid")
+        c.hotspot_bssid = val("hotspot_bssid")
+        c.hotspot_security = val("hotspot_security") or "wpa2psk"
+        c.hotspot_key = val("hotspot_key")
+        c.update_enabled = val("update_enabled")
+        try:
+            c.update_interval_days = int(val("update_interval_days") or 2)
+        except Exception:
+            c.update_interval_days = 2
         try:
             c.poll_interval = int(val("poll_interval") or 30)
         except Exception:
@@ -2925,6 +3172,31 @@ def run_setup_gui(cfg: Config, cfg_path: str):
     a_section("校外策略")
     a_add("校外策略", "offcampus_strategy", combo=["ignore", "connect"])
     a_add("备用 SSID", "fallback_ssid")
+    a_section("个人热点优先(可选)")
+    a_add("启用热点优先", "hotspot_enabled", check=True)
+    a_add("热点名称", "hotspot_ssid")
+    a_add("热点BSSID(可选)", "hotspot_bssid")
+    a_add("热点加密", "hotspot_security", combo=["wpa2psk", "wpa3psk", "wpapsk", "open"])
+    a_add("热点密码", "hotspot_key", show="*")
+
+    def fill_hotspot_from_current():
+        cur = wifi_current_ssid()
+        if not cur:
+            log("当前未连接任何 WiFi, 无法读取", "WARN")
+            return
+        V["hotspot_ssid"].set(cur)
+        bssid = wifi_current_bssid()
+        if bssid:
+            V["hotspot_bssid"].set(bssid)
+        log("已填入当前网络: %s (BSSID=%s)" % (cur, bssid or "未取到, 可留空"))
+
+    _hc = acur[0]
+    _hr = _crow(_hc)
+    ttk.Button(_hc, text="读取当前网络(自动填名称+MAC)", command=fill_hotspot_from_current).grid(
+        column=1, row=_hr, sticky="w", padx=4, pady=2)
+    a_section("更新检查")
+    a_add("启用更新检查", "update_enabled", check=True)
+    a_add("检查间隔(天)", "update_interval_days", combo=["2", "7", "14", "0"])
     a_section("高级")
     a_add("检测间隔(秒)", "poll_interval", width=8)
     a_add("开机延迟(秒)", "start_delay", width=8)
@@ -2986,8 +3258,12 @@ def run_setup_gui(cfg: Config, cfg_path: str):
             text=("开机自启: 已安装(点此取消)" if m else "开机自启: 未安装(点此开启)"))
         try:
             cur = wifi_current_ssid() or "未连接"
-            status_var.set("当前网络: %s    后台: %s    开机自启: %s" % (
-                cur, "运行中(托盘)" if running else "未运行", m or "未安装"))
+            extra = ""
+            upd = Engine._stored_update(_load_update_state())
+            if upd:
+                extra = "    新版本: %s" % upd[0]
+            status_var.set("当前网络: %s    后台: %s    开机自启: %s%s" % (
+                cur, "运行中(托盘)" if running else "未运行", m or "未安装", extra))
         except Exception:
             pass
         root.after(3000, refresh_labels)

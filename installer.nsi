@@ -15,7 +15,7 @@ Unicode true
 
 !define APP_NAME      "校园网自动连接助手"
 !define APP_ID        "CampusNet"
-!define APP_VERSION   "1.2.3"
+!define APP_VERSION   "1.3.0"
 !define APP_PUBLISHER "CampusNet"
 !define APP_EXE       "CampusNet.exe"
 !define APP_URL       ""
@@ -42,7 +42,7 @@ SetCompressorDictSize 32
 ShowInstDetails show
 ShowUnInstDetails show
 
-VIProductVersion "1.2.3.0"
+VIProductVersion "1.3.0.0"
 VIAddVersionKey /LANG=2052 "ProductName"     "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion"     "${APP_VERSION}"
@@ -56,7 +56,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright"  ""
 !define MUI_UNICON "${SRC_ICON}"
 
 !define MUI_WELCOMEPAGE_TITLE "欢迎安装 ${APP_NAME} ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "本程序用于解决每天手动打开网页输入校园网账号密码的麻烦。$\r$\n$\r$\n安装后它会：$\r$\n    - 开机自动在系统托盘待命，几乎不占内存$\r$\n    - 检测到校园网环境时，自动帮你完成网页门户(Portal)登录$\r$\n    - 不在校园网时完全不干预，交给 Windows 自己联网$\r$\n$\r$\n账号和密码使用 Windows 系统级加密(DPAPI)保存在本机，只有你的账户能解密，不会上传任何服务器。$\r$\n$\r$\n点[下一步]继续。"
+!define MUI_WELCOMEPAGE_TEXT "本程序用于解决每天手动打开网页输入校园网账号密码的麻烦。$\r$\n$\r$\n安装后它会：$\r$\n    - 开机自动在系统托盘待命，几乎不占内存$\r$\n    - 检测到校园网环境时，自动帮你完成网页门户(Portal)登录$\r$\n    - 可开启「个人热点优先」：手机热点一开就自动连自己的热点(可绑 MAC 防连错)$\r$\n    - 定期检查 GitHub 更新，有新版会在日志和界面提示$\r$\n    - 不在校园网时完全不干预，交给 Windows 自己联网$\r$\n$\r$\n账号和密码使用 Windows 系统级加密(DPAPI)保存在本机，只有你的账户能解密，不会上传任何服务器。$\r$\n$\r$\n点[下一步]继续。"
 
 !define MUI_DIRECTORYPAGE_TEXT_TOP "程序将安装到下面的文件夹。按用户安装，无需管理员权限；如需换位置可直接修改路径。"
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "安装到："
