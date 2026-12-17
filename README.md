@@ -1,6 +1,6 @@
 ﻿# 校园网自动连接助手 (CampusNet Auto-Login)
 
-一个专为「每次开机/回宿舍都要重输校园网密码」设计的 Windows 小工具。当前版本 **v1.3.0**。
+一个专为「每次开机/回宿舍都要重输校园网密码」设计的 Windows 小工具。当前版本 **v1.4.0**（另有 Android 版，见 `CampusNet-Android/README.md`）。
 **零第三方依赖**（只用 Python 标准库），也提供打包好的 `CampusNet.exe`，不需要安装 Python。
 
 ## 下载被 Edge / SmartScreen 拦截了怎么办？
@@ -30,7 +30,7 @@
 
 ### 方式一：安装包（推荐，像正常软件一样装）
 
-从 [GitHub Releases](https://github.com/yyjNautilus/CampusNet-AHU/releases/latest) 下载 **`CampusNet-AHU-v1.3.0-setup.exe`** 双击运行，标准安装向导七步：
+从 [GitHub Releases](https://github.com/yyjNautilus/CampusNet-AHU/releases/latest) 下载 **`CampusNet-AHU-v1.4.0-setup.exe`** 双击运行，标准安装向导七步：
 
 1. **欢迎页** → 2. **使用协议**（点「我接受」）→ 3. **选择组件** → 4. **选择安装位置** → 5. 安装进度 → 6. 完成（可勾选立即打开）
 
@@ -49,7 +49,7 @@
 
 ### 方式二：免安装绿色版
 
-不想要安装过程，就下载 Releases 里的 **`CampusNet-AHU-v1.3.0-portable.zip`**，解压后直接双击 `CampusNet.exe` 运行（`_internal` 文件夹需与 exe 同目录，见下方「免安装版：快速开始」）。删除时直接删整个文件夹即可。
+不想要安装过程，就下载 Releases 里的 **`CampusNet-AHU-v1.4.0-portable.zip`**，解压后直接双击 `CampusNet.exe` 运行（`_internal` 文件夹需与 exe 同目录，见下方「免安装版：快速开始」）。删除时直接删整个文件夹即可。
 
 ## 它能做什么
 
@@ -304,6 +304,15 @@ campus-net-auto-login/
 - 代码只用 Python 标准库，本地跑 `python campus_net.py --setup` 即可调试，`tests/` 里有现成测试。
 
 ## 更新记录
+
+### v1.4.0
+
+- **可复用高速下载器**：内置 8 段 Range 并发分段下载，不支持分段自动回退单连接；直连失败按镜像兜底；小于 1MB 不走分段；下载完成校验字节数；可选调用本机 aria2c，缺失或失败自动回退内置引擎。Windows / Android 两端各一份同策略实现，后续软件可直接复制复用。
+- **更新需用户确认**：两端检查到新版本后，先由用户点「下载更新」，下载完成后 Windows 弹确认框、Android 跳系统安装页，确认后才覆盖安装，不静默升级。
+- **图标统一美化**：两端统一蓝底白色 WiFi 图标，圆角半径一致、多尺寸超采样；Windows 主窗口、任务栏/托盘、exe 内嵌图标同源同一套画法，不再出现主界面与托盘图标不一致。
+- **主界面美化**：卡片圆角、输入框圆角、品牌蓝主按钮，两端配色统一。
+- **Android 端补强**：Dr.COM 协议补 `callback/terminal_type/lang` 与账号前缀兜底，非 JSON/500 落日志；新增应用内自更新与 FileProvider 安装跳转。
+- **已用 YyjNautilus 新密钥签名**：Android 为 v2/v3 签名包，Windows 主程序与安装包做 SHA256 Authenticode 并挂时间戳；自签名在别人电脑上仍可能提示未知发布者。新密钥与旧 v1.0.0 不是同一套，旧版需先卸载再装新版。本地真机验收通过后再发 Release。
 
 ### v1.3.0
 

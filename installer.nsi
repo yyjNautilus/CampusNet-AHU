@@ -15,7 +15,7 @@ Unicode true
 
 !define APP_NAME      "校园网自动连接助手"
 !define APP_ID        "CampusNet"
-!define APP_VERSION   "1.3.0"
+!define APP_VERSION   "1.4.0"
 !define APP_PUBLISHER "CampusNet"
 !define APP_EXE       "CampusNet.exe"
 !define APP_URL       ""
@@ -30,7 +30,7 @@ Unicode true
 Name "${APP_NAME} ${APP_VERSION}"
 Caption "${APP_NAME} ${APP_VERSION} 安装程序"
 BrandingText "${APP_NAME} ${APP_VERSION}"
-OutFile "release\校园网自动连接助手_v${APP_VERSION}_安装包.exe"
+OutFile "release\CampusNet-AHU-v${APP_VERSION}-setup.exe"
 ; 全新安装默认放用户目录(免管理员); 本机已有 D:\my own special applications 时沿用该目录
 !define USER_DIR      "$LOCALAPPDATA\Programs\CampusNet"
 !define D_DIR         "D:\my own special applications\CampusNet"
@@ -42,7 +42,7 @@ SetCompressorDictSize 32
 ShowInstDetails show
 ShowUnInstDetails show
 
-VIProductVersion "1.3.0.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey /LANG=2052 "ProductName"     "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion"     "${APP_VERSION}"

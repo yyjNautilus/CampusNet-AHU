@@ -61,13 +61,15 @@ import urllib.request
 from collections import namedtuple
 from xml.sax.saxutils import escape as xml_escape
 
+import fast_download
+
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
 
 APP_NAME = "CampusNet"
 APP_TITLE = "校园网自动连接助手"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 TASK_NAME = "CampusNetAutoLogin"
 # 安装包(NSIS)写入的"应用和功能"卸载项, 用于判断本程序是否已被正式安装
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\CampusNet"
@@ -1006,15 +1008,82 @@ def _save_update_state(state: dict):
         pass
 
 
-def check_latest_release(timeout: int = 8):
-    """查 GitHub 最新 Release; 返回 (tag_name, html_url), 失败返回 None"""
+# 更新下载镜像兜底: 空串=GitHub 直连, 其余为加速前缀; 直连失败按顺序尝试
+UPDATE_MIRRORS = [
+    "",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/",
+]
+
+
+def fetch_latest_release(timeout: int = 8) -> dict:
+    """查 GitHub 最新 Release; 返回 {tag, url, assets:[{name,url,size}]}, 失败抛异常"""
     req = urllib.request.Request(
         "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO,
         headers={"User-Agent": "CampusNet-AHU", "Accept": "application/vnd.github+json"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read().decode("utf-8", "replace"))
-    return data.get("tag_name", ""), data.get("html_url", "")
+    assets = []
+    for a in data.get("assets") or []:
+        assets.append({
+            "name": a.get("name", ""),
+            "url": a.get("browser_download_url", ""),
+            "size": int(a.get("size") or 0),
+        })
+    return {"tag": data.get("tag_name", ""), "url": data.get("html_url", ""), "assets": assets}
+
+
+def check_latest_release(timeout: int = 8):
+    """兼容旧接口: 返回 (tag_name, html_url), 失败返回 None"""
+    rel = fetch_latest_release(timeout)
+    return rel.get("tag", ""), rel.get("url", "")
+
+
+def pick_setup_asset(release: dict) -> dict | None:
+    """从 Release 附件里挑 Windows 安装包: 优先 -setup.exe, 兜底其它 .exe"""
+    for a in release.get("assets", []):
+        if a["name"].lower().endswith("-setup.exe"):
+            return a
+    for a in release.get("assets", []):
+        if a["name"].lower().endswith(".exe"):
+            return a
+    return None
+
+
+def _update_stage_dir() -> str:
+    d = os.path.join(tempfile.gettempdir(), "CampusNet-update")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:
+        pass
+    return d
+
+
+def _mirror_urls(url: str) -> list:
+    out = []
+    for pref in UPDATE_MIRRORS:
+        out.append(url if not pref else pref.rstrip("/") + "/" + url)
+    seen, res = set(), []
+    for u in out:
+        if u not in seen:
+            seen.add(u)
+            res.append(u)
+    return res
+
+
+def download_release_asset(asset: dict, progress=None, timeout: int = 15) -> str:
+    """下载 Release 附件到暂存目录; progress(done, total) 回调。成功返回本地路径, 失败抛异常。
+
+    走可复用模块 fast_download: 有 aria2 用多连接分块, 否则标准库镜像兜底流式下载。
+    """
+    url = asset.get("url", "")
+    size_hint = int(asset.get("size") or 0)
+    name = asset.get("name") or "CampusNet-setup.exe"
+    dest = os.path.join(_update_stage_dir(), name)
+    mirrors = _mirror_urls(url)[1:]
+    return fast_download.download(url, dest, mirrors=mirrors, progress=progress,
+                                  expected_size=size_hint, timeout=timeout)
 
 
 def detect_portal(client: NetClient, probe_urls=None):
@@ -1567,6 +1636,7 @@ class Engine:
         self.last_state_log = 0.0
         self.last_dial = 0.0
         self.update_available = None     # (tag, url) 发现新版本时填充
+        self.update_asset = None          # 新版本安装包附件 {name,url,size}
 
     def _stopping(self):
         try:
@@ -1634,21 +1704,28 @@ class Engine:
         state = _load_update_state()
         last = float(state.get("last_check", 0) or 0)
         self.update_available = self._stored_update(state)
+        self.update_asset = None
         if now - last < cfg.update_interval_days * 86400:
             return
         state["last_check"] = now
         _save_update_state(state)
         try:
-            tag, url = check_latest_release()
+            rel = fetch_latest_release()
         except Exception as e:
             log("检查更新失败(忽略): %s" % e, "INFO")
             return
-        if not tag:
+        if not rel.get("tag"):
             return
-        state["latest"] = tag
-        state["latest_url"] = url
+        state["latest"] = rel["tag"]
+        state["latest_url"] = rel["url"]
+        asset = pick_setup_asset(rel)
+        if asset:
+            state["setup_url"] = asset["url"]
+            state["setup_size"] = asset["size"]
+            state["setup_name"] = asset["name"]
         _save_update_state(state)
         self.update_available = self._stored_update(state)
+        self.update_asset = asset if self.update_available else None
         if self.update_available:
             log("发现新版本 %s (当前 v%s), 下载地址: %s"
                 % (self.update_available[0], VERSION, self.update_available[1]), "WARN")
@@ -2085,7 +2162,7 @@ def _render_icon(size: int):
     ss = 4
     M = size * ss
     inv = 1.0 / M
-    inset, radius = 0.045, 0.215
+    inset, radius = 0.045, 0.26
     lo, hi = inset, 1.0 - inset
     cx, cy = 0.5, 0.5
     half = (hi - lo) / 2.0
@@ -3197,6 +3274,83 @@ def run_setup_gui(cfg: Config, cfg_path: str):
     a_section("更新检查")
     a_add("启用更新检查", "update_enabled", check=True)
     a_add("检查间隔(天)", "update_interval_days", combo=["2", "7", "14", "0"])
+
+    # ---- 更新下载 / 安装 ----
+    def _fmt_size(n):
+        n = float(n or 0)
+        for unit in ("B", "KB", "MB", "GB"):
+            if n < 1024 or unit == "GB":
+                return ("%.1f %s" % (n, unit)) if unit != "B" else "%d B" % int(n)
+            n /= 1024
+
+    upd_state = {"path": None}
+    upd_status_var = tk.StringVar(value="")
+    _uc = acur[0]
+    _ur = _crow(_uc)
+    ttk.Label(_uc, text="版本更新", width=12, anchor="e").grid(
+        column=0, row=_ur, sticky="e", padx=4, pady=2)
+    upd_btn = ttk.Button(_uc, text="下载更新", state="disabled")
+    upd_btn.grid(column=2, row=_ur, sticky="w", padx=4)
+    ttk.Label(_uc, textvariable=upd_status_var, style="Sub.TLabel").grid(
+        column=1, row=_ur, sticky="w", padx=4, pady=2)
+
+    def upd_refresh():
+        st = _load_update_state()
+        up = Engine._stored_update(st)
+        if up:
+            upd_status_var.set("发现新版本 %s" % up[0])
+            upd_btn.configure(text="下载更新", state="normal", command=upd_download)
+        else:
+            upd_status_var.set("已是最新版本")
+            upd_btn.configure(text="下载更新", state="disabled", command=lambda: None)
+
+    def upd_install():
+        path = upd_state.get("path")
+        if not path:
+            return
+        if not messagebox.askyesno("更新", "将退出本程序并运行安装向导完成升级, 确定继续?"):
+            return
+        try:
+            subprocess.Popen([path])
+        except Exception as e:
+            messagebox.showerror("更新", "无法启动安装程序:\n%s" % e)
+            return
+        log("更新安装程序已启动, 本程序即将退出")
+        root.after(300, sys.exit)
+
+    def upd_download():
+        upd_btn.configure(state="disabled")
+        upd_status_var.set("正在检查版本...")
+
+        def work():
+            rel = fetch_latest_release()
+            asset = pick_setup_asset(rel)
+            if not asset:
+                raise IOError("最新 Release 里没有找到 Windows 安装包")
+
+            def prog(done, total):
+                if total:
+                    txt = "下载中 %d%% (%s/%s)" % (
+                        int(done * 100 / total), _fmt_size(done), _fmt_size(total))
+                else:
+                    txt = "下载中 %s" % _fmt_size(done)
+                root.after(0, lambda: upd_status_var.set(txt))
+
+            return download_release_asset(asset, progress=prog)
+
+        def done(path):
+            if not path:
+                upd_status_var.set("下载失败, 请看运行日志")
+                upd_btn.configure(state="normal", command=upd_download)
+                return
+            upd_state["path"] = path
+            upd_status_var.set("更新包已下载完成")
+            upd_btn.configure(text="立即更新", state="normal", command=upd_install)
+
+        run_bg(work, done)
+
+    upd_refresh()
+
     a_section("高级")
     a_add("检测间隔(秒)", "poll_interval", width=8)
     a_add("开机延迟(秒)", "start_delay", width=8)

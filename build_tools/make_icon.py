@@ -32,7 +32,7 @@ def render(size):
 
     # 几何参数(归一化)
     inset = 0.045
-    radius = 0.215
+    radius = 0.26
     lo, hi = inset, 1.0 - inset
     cx, cy = 0.5, 0.5
     half = (hi - lo) / 2.0

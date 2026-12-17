@@ -17,11 +17,11 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'CampusNet'),
             StringStruct('FileDescription', '校园网自动连接助手'),
-            StringStruct('FileVersion', '1.3.0.0'),
+            StringStruct('FileVersion', '1.4.0.0'),
             StringStruct('InternalName', 'CampusNet'),
             StringStruct('OriginalFilename', 'CampusNet.exe'),
             StringStruct('ProductName', '校园网自动连接助手'),
-            StringStruct('ProductVersion', '1.3.0.0')
+            StringStruct('ProductVersion', '1.4.0.0')
           ])
       ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])
