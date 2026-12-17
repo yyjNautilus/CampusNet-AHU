@@ -627,6 +627,8 @@ public final class PortalEngine {
             out.add(base);
             if (!pageSuffix.isEmpty()) out.add(base + pageSuffix);
         }
+        // 部分 Dr.COM 门户要求账号带 ",0," 前缀, 作为兜底账号再试一轮
+        out.add(",0," + base);
         return out;
     }
 
@@ -682,6 +684,9 @@ public final class PortalEngine {
                 params.put("wlan_ac_ip", String.valueOf(d.getOrDefault("ac_ip", "")));
                 params.put("wlan_ac_name", String.valueOf(d.getOrDefault("ac_name", "")));
                 params.put("jsVersion", String.valueOf(d.getOrDefault("js_version", "3.3.2")));
+                params.put("callback", "dr1003");
+                params.put("terminal_type", "1");
+                params.put("lang", "zh-cn");
                 StringBuilder url = new StringBuilder(base.endsWith("/") ? base.substring(0, base.length() - 1) : base);
                 url.append("/?");
                 appendQuery(url, params);
@@ -698,7 +703,9 @@ public final class PortalEngine {
                 String body = r.bodyText();
                 JSONObject js = extractJson(body);
                 if (js == null) {
-                    LogStore.get().warn("Dr.COM 接口未返回 JSON(HTTP " + r.code + "), 改试 ACSetting 表单登录");
+                    LogStore.get().warn("Dr.COM 接口未返回 JSON(HTTP " + r.code
+                            + "), 响应片段: " + body.substring(0, Math.min(300, body.length())));
+                    LogStore.get().warn("改试 ACSetting 表单登录");
                     return acsettingLogin(client, cfg, info, d, account, base);
                 }
                 String res = String.valueOf(js.optString("result", "")).toLowerCase();

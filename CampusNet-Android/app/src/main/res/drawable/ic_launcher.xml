@@ -1,12 +1,36 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 蓝色圆角底 (圆角半径 0.26, 与 Windows 端一致) -->
     <path
-        android:fillColor="#1565C0"
-        android:pathData="M24,4 L42,16 L42,40 L6,40 L6,16 Z" />
+        android:fillColor="#1652D8"
+        android:pathData="M28,0 L80,0 Q108,0 108,28 L108,80 Q108,108 80,108 L28,108 Q0,108 0,80 L0,28 Q0,0 28,0 Z" />
+
+    <!-- 白色 WiFi 弧线(由内到外) -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6.7"
+        android:fillColor="#00000000"
+        android:strokeLineCap="round"
+        android:pathData="M42.04,69.63 A14.6,14.6 0 0 1 65.96,69.63" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7.3"
+        android:fillColor="#00000000"
+        android:strokeLineCap="round"
+        android:pathData="M32.54,62.97 A26.2,26.2 0 0 1 75.46,62.97" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="8"
+        android:fillColor="#00000000"
+        android:strokeLineCap="round"
+        android:pathData="M22.95,56.26 A37.9,37.9 0 0 1 85.05,56.26" />
+
+    <!-- 底部圆点 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M14,30 L20,24 L24,28 L34,18 L36,20 L24,32 L19,27 L16,30 Z" />
+        android:pathData="M54,71.5 a6.5,6.5 0 1,0 0.01,0 Z" />
 </vector>

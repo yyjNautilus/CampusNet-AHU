@@ -2,12 +2,12 @@
 
 由 Windows 版 CampusNet 移植的安卓守护应用，解决手机在校园网内**换楼漫游后门户掉线、需要重新输入学号密码**的问题。
 
-- 版本：v1.0.0（release 签名包）
-- 发布页：https://github.com/yyjNautilus/CampusNet-AHU/releases/tag/android-v1.0.0
-- 安装包：`CampusNet-Android_v1.0.0.apk`（Android 7.1 / API 24 及以上）
-- 构建日期：2026-11-29
+- 版本：v1.4.0（versionCode 2；release 已用 YyjNautilus 新密钥签名，debug 包带调试签名可先装机验收）
+- 发布页：https://github.com/yyjNautilus/CampusNet-AHU/releases/latest
+- 安装包：`CampusNet-Android-v1.4.0-debug.apk`（验收用）/ `CampusNet-Android-v1.4.0-unsigned.apk`（待补签）
+- 构建日期：2026-12-17
 - 目标平台：Android 7.1（API 24）及以上，targetSdk 33
-- 依赖：无第三方库，仅用安卓框架 API
+- 依赖：仅 `androidx.core:core:1.9.0`（提供 FileProvider；1.10+ 要求 compileSdk 34，与 AGP 7.4.2 不兼容）
 
 ## 一、它做什么 / 不做什么
 
@@ -51,8 +51,9 @@
 1. **后台保活取决于手机 ROM**：小米 / OPPO / vivo / 华为等需要在系统设置里给本应用“允许自启、允许后台弹出界面、锁定后台、关闭省电限制”，否则息屏一段时间后可能被系统冻结，守护停止。
 2. **补登不是秒级**：掉线后最多一个轮询周期（默认 30 秒）内自动补上。
 3. **仅适用网页门户**：如果某个楼的网是 802.1X 弹窗输域账号密码，本应用无法代填。
-4. **签名**：本包为 release 签名（证书 DN：CN=CampusNet, O=yyjNautilus, OU=Android）；后续同证书出的新版本可直接覆盖安装。早期 debug 签名包与本包签名不一致，需先卸载再装。
-5. **真机未实测**：协议解析逻辑已在 JVM 用样例门户页面自测通过（14 项断言），但尚未在真机走完一轮漫游验收；首次使用请先点“测试登录”确认。
+4. **签名**：v1.4.0 release 包已用 YyjNautilus 新密钥（`yyjnautilus.p12`，alias `yyjnautilus`）做 v2/v3 签名，SHA256 指纹 `0F:98:28:60:62:ED:0B:8D:94:54:D4:58:ED:C6:2B:98:03:53:21:E2:F4:CB:43:7C:A1:71:0D:66:4A:90:EB:A7`。新密钥与旧 v1.0.0 的 `campusnet.keystore` 不是同一套，覆盖安装会报签名不一致，需先卸载旧版；以后每次发版都必须继续用这套新密钥。
+5. **真机未实测**：协议解析逻辑与界面已在本机编译 / 样例自测通过，但尚未在真机走完一轮漫游验收；首次使用请先点“测试登录”确认。
+6. **自动更新**：应用内检查到新版本后，需点「下载更新」，下载完成再由系统安装页确认覆盖安装；下载走 8 段并发 + 镜像兜底，不支持分段时回退单连接。
 
 ## 五、验收自测步骤
 
@@ -62,28 +63,24 @@
 4. 反向验证：故意填错密码启动守护，日志应提示“账号或密码不对”，且 30 分钟内不再反复重试。
 5. 重启手机（勾选了开机自启时）：解锁后守护应自动拉起，通知栏出现通知。
 
-## 六、构建方法（在 Linux 构建机上）
+## 六、构建方法（本机 Windows 工具链）
 
-环境：Ubuntu 22.04、JDK 17、Android SDK（platforms;android-33、build-tools;33.0.2）、Gradle 7.6.4、AGP 7.4.2。
+环境：JDK 17、Android SDK（platforms;android-33、build-tools;33.0.2、platform-tools）、Gradle 7.6.4、AGP 7.4.2。工具链路径见仓库根目录 `docs/构建与验证说明.md`。
 
-```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export ANDROID_HOME=$HOME/android-sdk
-gradle :app:assembleDebug    # debug 包
-gradle :app:assembleRelease  # release 包
+```powershell
+$env:JAVA_HOME   = "D:\my own special applications\jdk-17"
+$env:ANDROID_HOME = "D:\my own special applications\AndroidSDK"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:GRADLE_USER_HOME = "D:\my own special applications\gradle-cache"
+$gradle = "D:\my own special applications\gradle-7.6.4\bin\gradle.bat"
+& $gradle -p CampusNet-Android :app:assembleDebug    # debug 包（调试签名）
+& $gradle -p CampusNet-Android :app:assembleRelease  # release 未签名中间包, 再用 apksigner 签
 # 产物：app/build/outputs/apk/<debug|release>/
 ```
 
-出 release 包前，在工程根目录放 `keystore.properties`（已在 `.gitignore` 中排除，绝不入库）：
+签名不在 Gradle 里做：先出 unsigned release 包，再用签名工具目录里的 `Sign-Android.ps1`（或手动 apksigner）对 APK 做 v2/v3 签名。密钥库 `yyjnautilus.p12`、alias 与口令见 `YyjNautilus-Signer\README.md`，私钥不入库、不外发。
 
-```properties
-storeFile=/绝对路径/campusnet.keystore
-storePassword=密钥库口令
-keyAlias=campusnet
-keyPassword=密钥口令
-```
-
-工程无第三方依赖；`local.properties` 里的 `sdk.dir` 按本机 SDK 位置填写。
+`local.properties` 里的 `sdk.dir` 按本机 SDK 位置填写（已在 `.gitignore` 排除，不入库）。
 
 ## 七、项目结构
 
@@ -95,19 +92,21 @@ CampusNet-Android/
 └── src/main/
     ├── AndroidManifest.xml           # 权限、服务、开机广播、明文流量配置
     ├── java/com/campusnet/autologin/
-    │   ├── MainActivity.java         # 配置界面、测试登录、启停守护
+    │   ├── MainActivity.java         # 配置界面、测试登录、启停守护、更新入口
     │   ├── PortalService.java        # 前台守护服务 + 常驻通知 + WakeLock
     │   ├── BootReceiver.java         # 开机自启广播
     │   ├── PortalEngine.java         # 门户探测/解析/登录/验证核心（对应 campus_net.py 协议段）
     │   ├── PortalClient.java         # HTTP 客户端（不跟随重定向、保留 Cookie、gzip 兜底）
+    │   ├── UpdateManager.java        # 查 Release / 挑 APK / 镜像兜底 / 跳系统安装页
+    │   ├── FastDownloader.java       # 可复用高速下载器（8 段并发/单连接兜底/校验/原子改名）
     │   ├── SettingsStore.java        # 配置读写
     │   ├── Crypto.java               # Keystore AES/GCM 加解密
     │   └── LogStore.java              # 进程内日志缓冲
     └── res/
         ├── layout/activity_main.xml
-        ├── values/strings.xml
-        ├── drawable/ic_launcher.xml
-        └── xml/network_security_config.xml
+        ├── values/colors.xml / themes.xml / strings.xml
+        ├── drawable/ic_launcher.xml / bg_card.xml / bg_input.xml / bg_button.xml
+        └── xml/network_security_config.xml / provider_paths.xml
 ```
 
 ## 八、与 Windows 版的对应关系

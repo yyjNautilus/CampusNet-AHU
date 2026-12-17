@@ -13,6 +13,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+
 public class MainActivity extends Activity {
 
     private static final String[] PORTAL_OPTS = {"auto", "drcom", "srun", "generic", "custom"};
@@ -22,8 +24,8 @@ public class MainActivity extends Activity {
             etUserField, etPassField, etExtra;
     private Spinner spnPortal, spnEncode;
     private CheckBox cbBoot;
-    private Button btnTest, btnToggle;
-    private TextView tvLog;
+    private Button btnTest, btnToggle, btnUpdate;
+    private TextView tvLog, tvUpdate;
     private SettingsStore store;
 
     @Override
@@ -46,6 +48,8 @@ public class MainActivity extends Activity {
         cbBoot = findViewById(R.id.cb_boot);
         btnTest = findViewById(R.id.btn_test);
         btnToggle = findViewById(R.id.btn_toggle);
+        btnUpdate = findViewById(R.id.btn_update);
+        tvUpdate = findViewById(R.id.tv_update);
         tvLog = findViewById(R.id.tv_log);
 
         setupSpinner(spnPortal, PORTAL_OPTS);
@@ -54,6 +58,7 @@ public class MainActivity extends Activity {
 
         btnTest.setOnClickListener(v -> onTest());
         btnToggle.setOnClickListener(v -> onToggle());
+        btnUpdate.setOnClickListener(v -> onUpdate());
 
         LogStore.get().addListener(this::appendLog);
         for (String line : LogStore.get().snapshot()) appendLog(line);
@@ -61,6 +66,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 100);
         }
+        checkUpdate();
         refreshToggle();
     }
 
@@ -156,6 +162,71 @@ public class MainActivity extends Activity {
 
     private void appendLog(String line) {
         tvLog.append(line + "\n");
+    }
+
+    // ---- 应用更新 ----
+
+    private void checkUpdate() {
+        new Thread(() -> {
+            final UpdateManager.Release rel;
+            try {
+                rel = UpdateManager.checkLatest();
+            } catch (Exception e) {
+                LogStore.get().warn("检查更新失败: " + e.getMessage());
+                runOnUiThread(() -> tvUpdate.setText("更新检查失败"));
+                return;
+            }
+            runOnUiThread(() -> {
+                if (rel != null && !rel.apkUrl.isEmpty() && isNewer(rel.tag)) {
+                    tvUpdate.setText("发现新版本 " + rel.tag);
+                    btnUpdate.setEnabled(true);
+                } else {
+                    tvUpdate.setText("已是最新版本");
+                }
+            });
+        }).start();
+    }
+
+    private void onUpdate() {
+        btnUpdate.setEnabled(false);
+        tvUpdate.setText("正在下载…");
+        new Thread(() -> {
+            try {
+                UpdateManager.Release rel = UpdateManager.checkLatest();
+                File apk = UpdateManager.downloadApk(this, rel.apkUrl, rel.apkName,
+                        (done, total) -> runOnUiThread(() -> tvUpdate.setText(
+                                total > 0 ? "下载中 " + (done * 100 / total) + "%" : "下载中…")));
+                runOnUiThread(() -> {
+                    tvUpdate.setText("下载完成, 准备安装");
+                    UpdateManager.installApk(this, apk);
+                });
+            } catch (Exception e) {
+                LogStore.get().error("更新下载失败: " + e.getMessage());
+                runOnUiThread(() -> {
+                    tvUpdate.setText("更新失败, 请看日志");
+                    btnUpdate.setEnabled(true);
+                });
+            }
+        }).start();
+    }
+
+    private boolean isNewer(String tag) {
+        int[] a = parseVer(BuildConfig.VERSION_NAME);
+        int[] b = parseVer(tag);
+        for (int i = 0; i < 3; i++) {
+            if (b[i] != a[i]) return b[i] > a[i];
+        }
+        return false;
+    }
+
+    private int[] parseVer(String v) {
+        int[] out = {0, 0, 0};
+        if (v == null) return out;
+        String[] p = v.replaceFirst("^v", "").split("[^0-9]+");
+        for (int i = 0; i < Math.min(3, p.length); i++) {
+            try { out[i] = Integer.parseInt(p[i]); } catch (NumberFormatException ignore) { }
+        }
+        return out;
     }
 
     @Override
