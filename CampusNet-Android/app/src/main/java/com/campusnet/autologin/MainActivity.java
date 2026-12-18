@@ -355,6 +355,17 @@ public class MainActivity extends Activity {
     private int[] parseVer(String v) {
         int[] out = {0, 0, 0};
         if (v == null) return out;
+        // 兼容 v1.4.1 / android-v1.4.1 / CampusNet v1.4.1 等写法: 取第一段 x.y[.z]
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d+)\\.(\\d+)(?:\\.(\\d+))?").matcher(v);
+        if (m.find()) {
+            try { out[0] = Integer.parseInt(m.group(1)); } catch (NumberFormatException ignore) { }
+            try { out[1] = Integer.parseInt(m.group(2)); } catch (NumberFormatException ignore) { }
+            if (m.group(3) != null) {
+                try { out[2] = Integer.parseInt(m.group(3)); } catch (NumberFormatException ignore) { }
+            }
+            return out;
+        }
         String[] p = v.replaceFirst("^v", "").split("[^0-9]+");
         for (int i = 0; i < Math.min(3, p.length); i++) {
             try { out[i] = Integer.parseInt(p[i]); } catch (NumberFormatException ignore) { }
