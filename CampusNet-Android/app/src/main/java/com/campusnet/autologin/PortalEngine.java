@@ -466,6 +466,58 @@ public final class PortalEngine {
     }
 
     // ------------------------------------------------------------------
+    // 字段名推断 (供界面自动回填)
+    // ------------------------------------------------------------------
+
+    /** 推断账号输入框的字段名; 找不到返回空串 */
+    public static String guessUserField(Form f) {
+        if (f == null) return "";
+        Pattern p = Pattern.compile("(user|login|account|uid|username|学号|账号|id)", Pattern.CASE_INSENSITIVE);
+        for (Input it : f.inputs) {
+            if ("hidden".equals(it.type) || "password".equals(it.type)) continue;
+            if (p.matcher(it.name).find()) return it.name;
+        }
+        String fb = fallbackUserField(f);
+        return fb == null ? "" : fb;
+    }
+
+    /** 推断密码输入框的字段名; 找不到返回空串 */
+    public static String guessPassField(Form f) {
+        if (f == null) return "";
+        for (Input it : f.inputs) {
+            if ("password".equals(it.type)) return it.name;
+        }
+        Pattern p = Pattern.compile("(pass|pwd|password|密码)", Pattern.CASE_INSENSITIVE);
+        for (Input it : f.inputs) {
+            if ("hidden".equals(it.type)) continue;
+            if (p.matcher(it.name).find()) return it.name;
+        }
+        return "";
+    }
+
+    static String fallbackUserField(Form f) {
+        if (f == null) return null;
+        Pattern skip = Pattern.compile("(captcha|vcode|yzm|verify|rand|code)", Pattern.CASE_INSENSITIVE);
+        String other = null;
+        for (Input it : f.inputs) {
+            if (!"text".equals(it.type) && !"email".equals(it.type)
+                    && !"tel".equals(it.type) && !"number".equals(it.type)) continue;
+            if (skip.matcher(it.name).find()) continue;
+            if ("text".equals(it.type)) return it.name;
+            if (other == null) other = it.name;
+        }
+        return other;
+    }
+
+    static String fallbackPassField(Form f) {
+        if (f == null) return null;
+        for (Input it : f.inputs) {
+            if ("password".equals(it.type)) return it.name;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
     // 登录请求构造
     // ------------------------------------------------------------------
 
@@ -484,9 +536,11 @@ public final class PortalEngine {
             if (req.url == null || req.url.isEmpty()) {
                 throw new IllegalStateException("自定义模式需要填写登录页地址");
             }
-            if (!cfg.userField.isEmpty()) req.data.put(cfg.userField, cfg.username);
-            if (!cfg.passField.isEmpty()) {
-                req.data.put(cfg.passField, encodePassword(cfg.password, cfg.passEncode));
+            String customUser = cfg.userField.isEmpty() ? guessUserField(info.form) : cfg.userField;
+            if (!customUser.isEmpty()) req.data.put(customUser, cfg.username);
+            String customPass = cfg.passField.isEmpty() ? guessPassField(info.form) : cfg.passField;
+            if (!customPass.isEmpty()) {
+                req.data.put(customPass, encodePassword(cfg.password, cfg.passEncode));
             }
             req.data.putAll(extra);
             return req;
@@ -528,19 +582,37 @@ public final class PortalEngine {
 
         LoginRequest req = new LoginRequest();
         req.url = info.form.action;
+        boolean userSent = false, passSent = false;
         for (Input it : info.form.inputs) {
             String n = it.name, t = it.type;
             if (Arrays.asList("submit", "button", "image", "reset", "file").contains(t)) continue;
             if ("hidden".equals(t)) {
                 req.data.put(n, it.value);
-            } else if (pRe.matcher(n).find()) {
+            } else if (pRe.matcher(n).find() && !passSent) {
                 req.data.put(n, encodePassword(cfg.password, cfg.passEncode));
-            } else if (uRe.matcher(n).find()) {
+                passSent = true;
+            } else if (uRe.matcher(n).find() && !userSent) {
                 req.data.put(n, cfg.username);
+                userSent = true;
             } else if (extra.containsKey(n)) {
                 req.data.put(n, extra.get(n));
             } else {
                 req.data.put(n, it.value);
+            }
+        }
+        // 字段名太怪导致没认出来时, 按 type=password / 第一个文本框兜底, 不至于漏发账号密码
+        if (!passSent && cfg.password != null && !cfg.password.isEmpty()) {
+            String fb = fallbackPassField(info.form);
+            if (fb != null && !req.data.containsKey(fb)) {
+                req.data.put(fb, encodePassword(cfg.password, cfg.passEncode));
+                passSent = true;
+            }
+        }
+        if (!userSent && cfg.username != null && !cfg.username.isEmpty()) {
+            String fb = fallbackUserField(info.form);
+            if (fb != null && !req.data.containsKey(fb)) {
+                req.data.put(fb, cfg.username);
+                userSent = true;
             }
         }
         req.data.putAll(extra);

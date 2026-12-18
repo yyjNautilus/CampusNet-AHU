@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
             etUserField, etPassField, etExtra;
     private Spinner spnPortal, spnEncode;
     private CheckBox cbBoot;
-    private Button btnTest, btnToggle, btnUpdate;
+    private Button btnTest, btnToggle, btnUpdate, btnDetect;
     private TextView tvLog, tvUpdate;
     private SettingsStore store;
 
@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
         btnTest = findViewById(R.id.btn_test);
         btnToggle = findViewById(R.id.btn_toggle);
         btnUpdate = findViewById(R.id.btn_update);
+        btnDetect = findViewById(R.id.btn_detect);
         tvUpdate = findViewById(R.id.tv_update);
         tvLog = findViewById(R.id.tv_log);
 
@@ -59,6 +60,7 @@ public class MainActivity extends Activity {
         btnTest.setOnClickListener(v -> onTest());
         btnToggle.setOnClickListener(v -> onToggle());
         btnUpdate.setOnClickListener(v -> onUpdate());
+        btnDetect.setOnClickListener(v -> onDetect());
 
         LogStore.get().addListener(this::appendLog);
         for (String line : LogStore.get().snapshot()) appendLog(line);
@@ -68,6 +70,27 @@ public class MainActivity extends Activity {
         }
         checkUpdate();
         refreshToggle();
+        if (etLoginUrl.getText().toString().trim().isEmpty()) autoFillLoginUrl();
+    }
+
+    /** 打开应用时后台探测一次, 把当前的登录页地址自动写进输入框(不覆盖用户手填的) */
+    private void autoFillLoginUrl() {
+        final PortalEngine.Cfg cfg = cfgFromUi();
+        new Thread(() -> {
+            PortalEngine.PortalInfo info = null;
+            try {
+                info = PortalEngine.detectPortal(new PortalClient(), cfg);
+            } catch (Exception ignore) {
+            }
+            final PortalEngine.PortalInfo fi = info;
+            if (fi == null) return;
+            runOnUiThread(() -> {
+                if (!etLoginUrl.getText().toString().trim().isEmpty()) return;
+                fillDetected(fi);
+                String url = etLoginUrl.getText().toString().trim();
+                if (!url.isEmpty()) LogStore.get().info("已自动填入登录页地址: " + url);
+            });
+        }).start();
     }
 
     private void setupSpinner(Spinner s, String[] opts) {
@@ -89,6 +112,37 @@ public class MainActivity extends Activity {
         cbBoot.setChecked(store.isAutoBoot());
         setSelection(spnPortal, store.getPortalType(), PORTAL_OPTS);
         setSelection(spnEncode, store.getPassEncode(), ENCODE_OPTS);
+        cleanupFieldNames();
+    }
+
+    /**
+     * 老版本里"用户名字段/密码字段"容易被当成第二套账号密码填写, 明文存进 SharedPreferences。
+     * 这里把误填的账号/密码从字段名里摘掉, 只保留像字段名的值(字母数字下划线)。
+     */
+    private void cleanupFieldNames() {
+        String user = etUsername.getText().toString().trim();
+        String pwd = etPassword.getText().toString();
+        String uf = etUserField.getText().toString().trim();
+        String pf = etPassField.getText().toString().trim();
+        boolean changed = false;
+        if (!uf.isEmpty() && (!isFieldName(uf) || uf.equals(user))) {
+            etUserField.setText("");
+            store.setUserField("");
+            changed = true;
+        }
+        if (!pf.isEmpty() && (!isFieldName(pf) || pf.equals(pwd))) {
+            etPassField.setText("");
+            store.setPassField("");
+            changed = true;
+        }
+        if (changed) {
+            Toast.makeText(this, "已清掉“字段名”里误填的账号/密码, 那里只填网页字段名", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 网页表单字段名: 字母数字下划线中划线, 不含 @ 空格 中文 */
+    private boolean isFieldName(String v) {
+        return v.matches("[A-Za-z0-9_.\\-\\[\\]]{1,32}");
     }
 
     private boolean save() {
@@ -100,6 +154,25 @@ public class MainActivity extends Activity {
         }
         store.setUsername(username);
         store.setPassword(password);
+
+        // 字段名只接受"网页字段名", 防止把密码明文塞进设置里
+        String uf = etUserField.getText().toString().trim();
+        String pf = etPassField.getText().toString().trim();
+        if (!uf.isEmpty() && !isFieldName(uf)) {
+            Toast.makeText(this, "“用户名字段名”要填网页字段名(如 DDDDD), 账号请填在上方“校园网账号”", Toast.LENGTH_LONG).show();
+            etUserField.requestFocus();
+            return false;
+        }
+        if (!pf.isEmpty() && !isFieldName(pf)) {
+            Toast.makeText(this, "“密码字段名”要填网页字段名(如 upass), 密码请填在上方“门户密码”", Toast.LENGTH_LONG).show();
+            etPassField.requestFocus();
+            return false;
+        }
+        if (!pf.isEmpty() && (pf.equals(password) || pf.equals(username))) {
+            Toast.makeText(this, "“密码字段名”里不要填账号密码, 留空即可自动识别", Toast.LENGTH_LONG).show();
+            etPassField.requestFocus();
+            return false;
+        }
         store.setAccountSuffix(etSuffix.getText().toString());
         store.setLoginUrl(etLoginUrl.getText().toString());
         store.setUserField(etUserField.getText().toString());
@@ -120,6 +193,7 @@ public class MainActivity extends Activity {
     private void onTest() {
         if (!save()) return;
         btnTest.setEnabled(false);
+        btnDetect.setEnabled(false);
         new Thread(() -> {
             PortalEngine.Cfg cfg = store.toCfg();
             PortalClient client = new PortalClient();
@@ -129,13 +203,72 @@ public class MainActivity extends Activity {
                 ok = true;
                 runOnUiThread(() -> Toast.makeText(this, "当前已可上网, 无需登录", Toast.LENGTH_SHORT).show());
             } else {
+                runOnUiThread(() -> fillDetected(info));
                 ok = PortalEngine.tryPortalLogin(client, cfg, info);
             }
             runOnUiThread(() -> {
                 btnTest.setEnabled(true);
+                btnDetect.setEnabled(true);
                 Toast.makeText(this, ok ? "登录成功" : "登录失败, 请看运行日志", Toast.LENGTH_SHORT).show();
             });
         }).start();
+    }
+
+    /** 只探测门户, 把真实登录页地址和字段名回填到输入框, 不提交登录 */
+    private void onDetect() {
+        btnDetect.setEnabled(false);
+        Toast.makeText(this, "正在探测登录页…", Toast.LENGTH_SHORT).show();
+        final PortalEngine.Cfg cfg = cfgFromUi();
+        new Thread(() -> {
+            PortalEngine.PortalInfo info = null;
+            try {
+                info = PortalEngine.detectPortal(new PortalClient(), cfg);
+            } catch (Exception e) {
+                LogStore.get().error("探测登录页异常: " + e.getMessage());
+            }
+            final PortalEngine.PortalInfo fi = info;
+            runOnUiThread(() -> {
+                btnDetect.setEnabled(true);
+                if (fi == null) {
+                    Toast.makeText(this, "没探测到登录页(当前可能已能上网)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                fillDetected(fi);
+                String url = fi.pageUrl != null && !fi.pageUrl.isEmpty() ? fi.pageUrl : fi.loginUrl;
+                Toast.makeText(this, "已填入登录页: " + url, Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    /** 把探测到的登录页地址 / 网页字段名写回输入框, 不用用户手抄 */
+    private void fillDetected(PortalEngine.PortalInfo info) {
+        if (info == null) return;
+        String url = info.pageUrl != null && !info.pageUrl.isEmpty() ? info.pageUrl : info.loginUrl;
+        if (url != null && !url.isEmpty()) etLoginUrl.setText(url);
+        if (etUserField.getText().toString().trim().isEmpty()) {
+            String uf = PortalEngine.guessUserField(info.form);
+            if (!uf.isEmpty()) etUserField.setText(uf);
+        }
+        if (etPassField.getText().toString().trim().isEmpty()) {
+            String pf = PortalEngine.guessPassField(info.form);
+            if (!pf.isEmpty()) etPassField.setText(pf);
+        }
+    }
+
+    /** 用界面当前内容拼一份配置, 用于"探测登录页"(不需要先保存账号密码) */
+    private PortalEngine.Cfg cfgFromUi() {
+        PortalEngine.Cfg c = new PortalEngine.Cfg();
+        c.username = etUsername.getText().toString().trim();
+        c.password = etPassword.getText().toString();
+        c.accountSuffix = etSuffix.getText().toString().trim();
+        c.portalType = (String) spnPortal.getSelectedItem();
+        c.probeUrls = etProbes.getText().toString();
+        c.loginUrl = etLoginUrl.getText().toString().trim();
+        c.userField = etUserField.getText().toString().trim();
+        c.passField = etPassField.getText().toString().trim();
+        c.passEncode = (String) spnEncode.getSelectedItem();
+        c.extraFields = etExtra.getText().toString().trim();
+        return c;
     }
 
     private void onToggle() {

@@ -10,8 +10,8 @@ android {
         applicationId "com.campusnet.autologin"
         minSdk 24
         targetSdk 33
-        versionCode 2
-        versionName "1.4.0"
+        versionCode 3
+        versionName "1.4.1"
     }
 
     signingConfigs {

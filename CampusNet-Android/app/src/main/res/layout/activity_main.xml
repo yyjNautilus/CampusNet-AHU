@@ -108,6 +108,14 @@
                 android:padding="10dp"
                 android:hint="服务类型后缀, 如 @xyw; 留空按门户默认"
                 android:inputType="textNoSuggestions" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="学号和密码只在这里填一次, 下面的高级选项不需要再填账号密码"
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- 登录设置卡片 -->
@@ -239,13 +247,33 @@
                 android:minLines="2"
                 android:layout_marginTop="4dp" />
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="登录页地址(留空自动探测)"
-                android:textColor="@color/text"
-                android:textSize="13sp"
-                android:layout_marginTop="12dp" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginTop="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="登录页地址(留空自动探测)"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btn_detect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_button"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:minWidth="0dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:text="探测并填入" />
+            </LinearLayout>
 
             <EditText
                 android:id="@+id/et_login_url"
@@ -254,6 +282,7 @@
                 android:background="@drawable/bg_input"
                 android:padding="10dp"
                 android:inputType="textNoSuggestions"
+                android:hint="点右上角“探测并填入”, 或手动粘贴门户地址"
                 android:layout_marginTop="4dp" />
 
             <LinearLayout
@@ -271,7 +300,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="用户名字段"
+                        android:text="用户名字段名(网页字段)"
                         android:textColor="@color/text"
                         android:textSize="13sp" />
 
@@ -281,7 +310,8 @@
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_input"
                         android:padding="10dp"
-                        android:inputType="textNoSuggestions" />
+                        android:inputType="textNoSuggestions"
+                        android:hint="如 DDDDD, 留空自动识别" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -294,7 +324,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="密码字段"
+                        android:text="密码字段名(网页字段)"
                         android:textColor="@color/text"
                         android:textSize="13sp" />
 
@@ -304,9 +334,18 @@
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_input"
                         android:padding="10dp"
-                        android:inputType="textNoSuggestions" />
+                        android:inputType="textNoSuggestions"
+                        android:hint="如 upass, 留空自动识别" />
                 </LinearLayout>
             </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="这两个框填的是网页里的字段名(英文 name), 不是账号密码; 留空由程序自动识别, 一般不用管"
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
 
             <TextView
                 android:layout_width="wrap_content"
