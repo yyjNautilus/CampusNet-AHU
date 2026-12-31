@@ -54,7 +54,18 @@ public final class PortalClient {
 
         public String bodyText() {
             if (text == null) {
-                text = decode(body);
+                String ct = header("content-type");
+                if (ct != null) {
+                    String low = ct.toLowerCase();
+                    if (low.contains("gb2312") || low.contains("gbk") || low.contains("gb18030")) {
+                        try {
+                            text = new String(body, "GB18030");
+                        } catch (Exception ignore) {
+                            // 落到下面的自动识别
+                        }
+                    }
+                }
+                if (text == null) text = decode(body);
             }
             return text;
         }
@@ -177,8 +188,13 @@ public final class PortalClient {
 
     static String decode(byte[] b) {
         if (b == null || b.length == 0) return "";
+        // 先按严格 UTF-8 解: 遇到非法字节会抛异常(老写法 new String(b, UTF_8) 不会抛, 只会变成乱码问号),
+        // 抛了就说明是 GBK/GB2312 页面(安大门户就是这么返回的), 改用 GB18030 解。
         try {
-            return new String(b, StandardCharsets.UTF_8);
+            java.nio.charset.CharsetDecoder dec = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+            return dec.decode(java.nio.ByteBuffer.wrap(b)).toString();
         } catch (Exception e) {
             try {
                 return new String(b, "GB18030");

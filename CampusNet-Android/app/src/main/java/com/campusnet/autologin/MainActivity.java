@@ -1,14 +1,19 @@
 package com.campusnet.autologin;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -24,8 +29,9 @@ public class MainActivity extends Activity {
             etUserField, etPassField, etExtra;
     private Spinner spnPortal, spnEncode;
     private CheckBox cbBoot;
-    private Button btnTest, btnToggle, btnUpdate, btnDetect;
+    private Button btnTest, btnToggle, btnUpdate, btnDetect, btnLogView, btnLogCopy;
     private TextView tvLog, tvUpdate;
+    private ScrollView svLog;
     private SettingsStore store;
 
     @Override
@@ -52,6 +58,9 @@ public class MainActivity extends Activity {
         btnDetect = findViewById(R.id.btn_detect);
         tvUpdate = findViewById(R.id.tv_update);
         tvLog = findViewById(R.id.tv_log);
+        svLog = findViewById(R.id.sv_log);
+        btnLogView = findViewById(R.id.btn_log_view);
+        btnLogCopy = findViewById(R.id.btn_log_copy);
 
         setupSpinner(spnPortal, PORTAL_OPTS);
         setupSpinner(spnEncode, ENCODE_OPTS);
@@ -61,6 +70,8 @@ public class MainActivity extends Activity {
         btnToggle.setOnClickListener(v -> onToggle());
         btnUpdate.setOnClickListener(v -> onUpdate());
         btnDetect.setOnClickListener(v -> onDetect());
+        btnLogView.setOnClickListener(v -> showLogDialog());
+        btnLogCopy.setOnClickListener(v -> copyLog());
 
         LogStore.get().addListener(this::appendLog);
         for (String line : LogStore.get().snapshot()) appendLog(line);
@@ -125,12 +136,12 @@ public class MainActivity extends Activity {
         String uf = etUserField.getText().toString().trim();
         String pf = etPassField.getText().toString().trim();
         boolean changed = false;
-        if (!uf.isEmpty() && (!isFieldName(uf) || uf.equals(user))) {
+        if (!uf.isEmpty() && (!isFieldName(uf) || uf.equals(user) || looksLikeCredential(uf))) {
             etUserField.setText("");
             store.setUserField("");
             changed = true;
         }
-        if (!pf.isEmpty() && (!isFieldName(pf) || pf.equals(pwd))) {
+        if (!pf.isEmpty() && (!isFieldName(pf) || pf.equals(pwd) || looksLikeCredential(pf))) {
             etPassField.setText("");
             store.setPassField("");
             changed = true;
@@ -138,6 +149,19 @@ public class MainActivity extends Activity {
         if (changed) {
             Toast.makeText(this, "已清掉“字段名”里误填的账号/密码, 那里只填网页字段名", Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * 判断一个值更像"学号/密码"而不是网页字段名。
+     * 1.4.1 的判定过宽: 学号串、带连字符的密码串这类值能通过字段名正则, 于是一直留在这两个框里。
+     */
+    private boolean looksLikeCredential(String v) {
+        if (v == null || v.isEmpty()) return false;
+        if (v.matches("^[A-Za-z]\\d{6,}$")) return true;      // E12345678、D1234567 这类学号
+        if (v.matches("^\\d{8,}$")) return true;               // 纯数字学号
+        if (v.length() >= 12 && v.matches(".*[-_].*") && v.matches(".*\\d.*")) return true; // 形如密码串
+        if (v.matches(".*[a-z].*") && v.matches(".*[A-Z].*") && v.matches(".*\\d.*")) return true; // 大小写数字混排
+        return v.length() > 24;
     }
 
     /** 网页表单字段名: 字母数字下划线中划线, 不含 @ 空格 中文 */
@@ -295,6 +319,50 @@ public class MainActivity extends Activity {
 
     private void appendLog(String line) {
         tvLog.append(line + "\n");
+        if (svLog != null) svLog.post(() -> svLog.fullScroll(ScrollView.FOCUS_DOWN));
+    }
+
+    /** 把内存里的全部日志拼成一段文本 */
+    private String logText() {
+        StringBuilder sb = new StringBuilder();
+        for (String line : LogStore.get().snapshot()) sb.append(line).append('\n');
+        if (sb.length() == 0) sb.append("(暂无日志)");
+        return sb.toString();
+    }
+
+    /** 一键复制全部日志到剪贴板, 解决日志框不能选中复制的问题 */
+    private void copyLog() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, "剪贴板不可用", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText("CampusNet 运行日志", logText()));
+        Toast.makeText(this, "日志已复制, 可直接粘贴发送", Toast.LENGTH_SHORT).show();
+    }
+
+    /** 弹窗查看完整日志: 可上下滚动, 可长按选中复制, 也可一键复制全部 */
+    private void showLogDialog() {
+        final int pad = (int) (12 * getResources().getDisplayMetrics().density);
+        final TextView tv = new TextView(this);
+        tv.setText(logText());
+        tv.setTextIsSelectable(true);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(12f);
+        tv.setPadding(pad, pad, pad, pad);
+
+        final ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(0xFFF7F9FC);
+        sv.addView(tv, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("完整运行日志")
+                .setView(sv)
+                .setPositiveButton("复制全部", (d, w) -> copyLog())
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     // ---- 应用更新 ----

@@ -741,6 +741,21 @@ public final class PortalEngine {
         }
 
         Integer lastRc = null;
+
+        // 页面自己声明了 ACSetting 登录路径(老版 Dr.COM 门户, 安大 172.16.253.3 就是这种)时,
+        // 直接走表单登录: 老的 /eportal/?c=Portal&a=login 在这类门户上只会返回 HTTP 500 错误页,
+        // 白白多打一次请求, 日志里还多一段看不懂的 HTML。
+        String declaredPath = String.valueOf(d.getOrDefault("acsetting_path", ""));
+        String portalid = String.valueOf(d.getOrDefault("portalid", ""));
+        if (!declaredPath.isEmpty() && portalid.trim().isEmpty()) {
+            LogStore.get().info("门户声明使用 ACSetting 表单登录, 直接走表单路径");
+            String base0 = bases.isEmpty() ? null : bases.get(0);
+            for (String account : accounts) {
+                if (acsettingLogin(client, cfg, info, d, account, base0)) return true;
+            }
+            return false;
+        }
+
         for (String base : bases) {
             boolean reachable = false;
             for (String account : accounts) {
@@ -879,10 +894,36 @@ public final class PortalEngine {
                 }
             }
             LogStore.get().warn("ACSetting 登录响应: " + body.substring(0, Math.min(300, body.length())));
+            String drMsg = extractDrcomMsg(body);
+            if (!drMsg.isEmpty()) {
+                if (drMsg.contains("已在线") || drMsg.contains("已经在线")) {
+                    LogStore.get().info("门户提示终端已在线(视为已登录): " + drMsg);
+                    return true;
+                }
+                LogStore.get().error("门户返回: " + drMsg);
+                if (drMsg.contains("账号") || drMsg.contains("密码")) {
+                    LogStore.get().warn("这表示门户认为账号或密码不对: 请核对学号与门户密码; 若密码里有中文/空格, 请手动重填");
+                    info.fatal = "账号或密码不对";
+                }
+            }
         } catch (Exception e) {
             LogStore.get().error("登录请求异常: " + e.getMessage());
         }
         return false;
+    }
+
+    /** 从 Dr.COM 的 `Msg=01;...msga='...'` 里摘出提示语 */
+    static String extractDrcomMsg(String body) {
+        if (body == null || body.isEmpty()) return "";
+        int i = body.indexOf("msga=");
+        if (i < 0) return "";
+        int q = i + 5;
+        if (q >= body.length()) return "";
+        char quote = body.charAt(q);
+        if (quote != '\'' && quote != '"') return "";
+        int end = body.indexOf(quote, q + 1);
+        if (end < 0) return "";
+        return body.substring(q + 1, end).trim();
     }
 
     // ------------------------------------------------------------------
