@@ -25,7 +25,7 @@
 
 ## 二、安装与首次使用
 
-1. 从[发布页](https://github.com/yyjNautilus/CampusNet-AHU/releases/tag/android-v1.0.0)下载 APK（或把已有 APK 传到手机），点开安装；若系统提示“未知来源”，按提示允许本次安装。
+1. 从[发布页](https://github.com/yyjNautilus/CampusNet-AHU/releases/latest)下载 APK（或把已有 APK 传到手机），点开安装；若系统提示“未知来源”，按提示允许本次安装。
 2. 打开应用，填写：
    - **校园网账号**：学号（如 `E12345678` 仅为格式示例）；
    - **门户密码**：校园网门户密码；
